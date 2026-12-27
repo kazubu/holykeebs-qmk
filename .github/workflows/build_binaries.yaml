@@ -18,6 +18,13 @@ jobs:
           token: ${{ github.token }}
           submodules: recursive
 
+      - name: Checkout userspace
+        uses: actions/checkout@v6
+        with:
+          repository: kazubu/holykeebs-userspace
+          ref: hk-kazubu
+          path: holykeebs-userspace
+
       - name: Configure QMK CLI
         run: |
           qmk config user.qmk_home=$GITHUB_WORKSPACE
@@ -28,6 +35,8 @@ jobs:
           ${{ inputs.preparation_command }}
 
       - name: Build
+        env:
+          QMK_USERSPACE: ${{ github.workspace }}/holykeebs-userspace
         run: |
           bash build.sh || touch .failed
           # Exit with failure if the compilation stage failed
