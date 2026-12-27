@@ -11,6 +11,13 @@
 #define DYNAMIC_KEYMAP_LAYER_COUNT 7
 #define HOLD_ON_OTHER_KEY_PRESS
 
+/* Extra margin over the default 5ms against contact bounce */
+#undef DEBOUNCE
+#define DEBOUNCE 10
+
+/* PS/2 remote mode reads block the main loop, so poll less often to keep key scanning responsive */
+#define POINTING_DEVICE_TASK_THROTTLE_MS 10
+
 #ifdef PS2_MOUSE_INVERT_X
 #undef PS2_MOUSE_INVERT_X
 #endif
