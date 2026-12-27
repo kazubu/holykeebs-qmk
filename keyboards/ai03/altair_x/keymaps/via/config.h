@@ -18,6 +18,15 @@
 /* PS/2 remote mode reads block the main loop, so poll less often to keep key scanning responsive */
 #define POINTING_DEVICE_TASK_THROTTLE_MS 10
 
+/* Sync the trackpoint report between halves so that it works no matter which half USB is plugged into */
+#if defined(HK_POINTING_DEVICE_RIGHT_TRACKPOINT) && !defined(HK_POINTING_DEVICE_LEFT_TRACKPOINT)
+#define SPLIT_POINTING_ENABLE
+#define POINTING_DEVICE_RIGHT
+#elif defined(HK_POINTING_DEVICE_LEFT_TRACKPOINT) && !defined(HK_POINTING_DEVICE_RIGHT_TRACKPOINT)
+#define SPLIT_POINTING_ENABLE
+#define POINTING_DEVICE_LEFT
+#endif
+
 #ifdef PS2_MOUSE_INVERT_X
 #undef PS2_MOUSE_INVERT_X
 #endif

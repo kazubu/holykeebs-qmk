@@ -41,6 +41,11 @@ static inline void ps2_mouse_scroll_button_task(report_mouse_t *mouse_report);
 static inline bool side_has_trackpoint(void) {
 #if defined(HK_POINTING_DEVICE_LEFT_TRACKPOINT) && defined(HK_POINTING_DEVICE_RIGHT_TRACKPOINT)
     return true;
+#elif defined(SPLIT_POINTING_ENABLE) && defined(POINTING_DEVICE_RIGHT)
+    // The report is synced to the master, so read the trackpoint regardless of the role.
+    return !is_keyboard_left();
+#elif defined(SPLIT_POINTING_ENABLE) && defined(POINTING_DEVICE_LEFT)
+    return is_keyboard_left();
 #elif defined(SPLIT_KEYBOARD) && defined(HK_POINTING_DEVICE_RIGHT_TRACKPOINT)
     // Either half can become master depending on where USB is plugged in. Polling a half without a trackpoint blocks the
     // main loop until the PS/2 timeout on every read, so check the handedness as well.
