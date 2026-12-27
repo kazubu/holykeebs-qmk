@@ -192,7 +192,7 @@ static int bit_parity(int x) {
     return !__builtin_parity(x);
 }
 
-uint8_t ps2_host_send(uint8_t data) {
+static uint32_t ps2_make_frame(uint8_t data) {
     uint32_t frame = 0b1000000000;
     frame          = frame | data;
 
@@ -200,7 +200,11 @@ uint8_t ps2_host_send(uint8_t data) {
         frame = frame | (1 << 8);
     }
 
-    pio_sm_put(pio, state_machine, frame);
+    return frame;
+}
+
+uint8_t ps2_host_send(uint8_t data) {
+    pio_sm_put(pio, state_machine, ps2_make_frame(data));
 
     msg_t msg = MSG_OK;
     osalSysLock();
@@ -254,6 +258,46 @@ uint8_t ps2_host_recv_response(void) {
     }
 
     return ps2_get_data_from_frame(frame);
+}
+
+/**
+ * @brief Queues a byte for sending without waiting for the response.
+ *
+ * @return false if the previous byte hasn't been picked up by the state machine yet
+ */
+bool ps2_host_send_async(uint8_t data) {
+    if (state_machine < 0 || !pio_sm_is_tx_fifo_empty(pio, state_machine)) {
+        return false;
+    }
+
+    pio_sm_put(pio, state_machine, ps2_make_frame(data));
+    return true;
+}
+
+/**
+ * @brief Takes a received byte if there is one, never waits.
+ *
+ * @return true if a frame was received, ps2_error tells whether it was valid
+ */
+bool ps2_host_recv_async(uint8_t *data) {
+    uint32_t frame = 0;
+
+    if (ibqReadTimeout(&pio_rx_queue, (uint8_t*)&frame, sizeof(uint32_t), TIME_IMMEDIATE) != sizeof(uint32_t)) {
+        return false;
+    }
+
+    ps2_error = PS2_ERR_NONE;
+    *data     = ps2_get_data_from_frame(frame);
+    return true;
+}
+
+/**
+ * @brief Discards everything received so far.
+ */
+void ps2_host_flush(void) {
+    osalSysLock();
+    ibqResetI(&pio_rx_queue);
+    osalSysUnlock();
 }
 
 #ifdef BUFFERED_MODE_ENABLE

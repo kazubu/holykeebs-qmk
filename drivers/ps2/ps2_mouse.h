@@ -169,6 +169,9 @@ void ps2_mouse_task(void);
 
 bool ps2_mouse_read(report_mouse_t* mouse_report);
 
+/* Drives asynchronous polling. Never blocks, call it as often as possible. No-op if async polling isn't supported. */
+void ps2_mouse_poll(void);
+
 void ps2_mouse_disable_data_reporting(void);
 
 void ps2_mouse_enable_data_reporting(void);

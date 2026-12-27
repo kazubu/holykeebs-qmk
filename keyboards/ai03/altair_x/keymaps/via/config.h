@@ -15,8 +15,9 @@
 #undef DEBOUNCE
 #define DEBOUNCE 10
 
-/* PS/2 remote mode reads block the main loop, so poll less often to keep key scanning responsive */
-#define POINTING_DEVICE_TASK_THROTTLE_MS 10
+/* Matches the trackpoint polling interval. Both halves must use the same value when syncing the report */
+#define PS2_MOUSE_POLL_INTERVAL_MS 5
+#define POINTING_DEVICE_TASK_THROTTLE_MS 5
 
 /* Sync the trackpoint report between halves so that it works no matter which half USB is plugged into */
 #if defined(HK_POINTING_DEVICE_RIGHT_TRACKPOINT) && !defined(HK_POINTING_DEVICE_LEFT_TRACKPOINT)

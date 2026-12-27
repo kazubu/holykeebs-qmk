@@ -95,6 +95,11 @@ uint8_t ps2_host_recv(void);
 void    ps2_host_set_led(uint8_t usb_led);
 bool    pbuf_has_data(void);
 
+// Non-blocking API, only implemented by the RP2040 vendor driver.
+bool ps2_host_send_async(uint8_t data);
+bool ps2_host_recv_async(uint8_t *data);
+void ps2_host_flush(void);
+
 /*--------------------------------------------------------------------
  * static functions
  *------------------------------------------------------------------*/

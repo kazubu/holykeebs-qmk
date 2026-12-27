@@ -29,8 +29,28 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 /* ============================= MACROS ============================ */
 
+// The vendor driver receives in the background, so remote mode doesn't have to wait for the response.
+#if defined(PS2_MOUSE_USE_REMOTE_MODE) && defined(PS2_DRIVER_VENDOR) && !defined(PS2_MOUSE_ENABLE_SCROLLING)
+#    define PS2_MOUSE_ASYNC_POLLING
+#endif
+
+#ifndef PS2_MOUSE_POLL_INTERVAL_MS
+#    if defined(HK_POINTING_DEVICE_RIGHT_PIMORONI) || defined(HK_POINTING_DEVICE_LEFT_PIMORONI)
+// Reading the ps2 mouse too often can cause the Pimoroni on the other side to lock up.
+#        define PS2_MOUSE_POLL_INTERVAL_MS 15
+#    else
+#        define PS2_MOUSE_POLL_INTERVAL_MS 5
+#    endif
+#endif
+
+// Give up on a response after this long and request again.
+#ifndef PS2_MOUSE_POLL_TIMEOUT_MS
+#    define PS2_MOUSE_POLL_TIMEOUT_MS 30
+#endif
+
 static uint8_t buttons_prev = 0;
 static report_mouse_t local_mouse_report = {};
+static bool initialized = false;
 
 static inline void ps2_mouse_print_report(report_mouse_t *mouse_report);
 static inline void ps2_mouse_convert_report_to_hid(report_mouse_t *mouse_report);
@@ -117,6 +137,7 @@ bool ps2_mouse_init(void) {
 
     ps2_mouse_init_user();
 
+    initialized = true;
     return true;
 }
 
@@ -136,12 +157,75 @@ void ps2_mouse_task(void) {
     ps2_mouse_clear_report(&local_mouse_report);
 }
 
+#ifdef PS2_MOUSE_ASYNC_POLLING
+static struct {
+    bool     requested;  // a request is in flight
+    bool     failed;     // got garbage, wait for the timeout before requesting again
+    uint8_t  received;   // number of bytes received for the current request
+    uint8_t  data[4];    // ack, buttons, x, y
+    uint32_t request_time;
+    bool     has_report; // movement below hasn't been read yet
+    uint8_t  buttons;
+    int16_t  x;
+    int16_t  y;
+} poll_state = {0};
+
+static int16_t accumulate_movement(int16_t total, int16_t delta) {
+    int32_t sum = (int32_t)total + delta;
+    if (sum > MOUSE_REPORT_XY_MAX) return MOUSE_REPORT_XY_MAX;
+    if (sum < MOUSE_REPORT_XY_MIN) return MOUSE_REPORT_XY_MIN;
+    return sum;
+}
+
+void ps2_mouse_poll(void) {
+    if (!initialized || !side_has_trackpoint()) {
+        return;
+    }
+
+    uint8_t data;
+    while (poll_state.requested && !poll_state.failed && ps2_host_recv_async(&data)) {
+        if (ps2_error != PS2_ERR_NONE || (poll_state.received == 0 && data != PS2_ACK)) {
+            poll_state.failed = true;
+            break;
+        }
+
+        poll_state.data[poll_state.received++] = data;
+        if (poll_state.received == sizeof(poll_state.data)) {
+            report_mouse_t report = {.buttons = poll_state.data[1], .x = poll_state.data[2], .y = poll_state.data[3]};
+            ps2_mouse_convert_report_to_hid(&report);
+
+            // Accumulate, since more than one response can arrive between reads.
+            poll_state.x          = accumulate_movement(poll_state.x, report.x);
+            poll_state.y          = accumulate_movement(poll_state.y, report.y);
+            poll_state.buttons    = report.buttons;
+            poll_state.has_report = true;
+            poll_state.requested  = false;
+        }
+    }
+
+    const uint32_t elapsed = timer_elapsed32(poll_state.request_time);
+    if (elapsed < (poll_state.requested ? PS2_MOUSE_POLL_TIMEOUT_MS : PS2_MOUSE_POLL_INTERVAL_MS)) {
+        return;
+    }
+
+    ps2_host_flush();
+    poll_state.requested    = ps2_host_send_async(PS2_MOUSE_READ_DATA);
+    poll_state.failed       = false;
+    poll_state.received     = 0;
+    poll_state.request_time = timer_read32();
+}
+#else
+void ps2_mouse_poll(void) {}
+#endif
+
 bool ps2_mouse_read(report_mouse_t* mouse_report) {
-    if (!side_has_trackpoint()) {
+    // On the slave half, bootmagic scans the matrix and thereby reads the pointing device before it is initialized.
+    // Touching the uninitialized receive queue of the PS/2 driver would hang the scheduler.
+    if (!initialized || !side_has_trackpoint()) {
         return false;
     }
 
-#if defined(HK_POINTING_DEVICE_RIGHT_PIMORONI) || defined(HK_POINTING_DEVICE_LEFT_PIMORONI)
+#if !defined(PS2_MOUSE_ASYNC_POLLING) && (defined(HK_POINTING_DEVICE_RIGHT_PIMORONI) || defined(HK_POINTING_DEVICE_LEFT_PIMORONI))
     // Reading the ps2 mouse too often can cause the Pimoroni on the other side to lock up.
     static uint32_t last_exec = 0;
     if (timer_elapsed32(last_exec) < 15) {
@@ -153,7 +237,18 @@ bool ps2_mouse_read(report_mouse_t* mouse_report) {
     extern int     tp_buttons;
 
     /* receives packet from mouse */
-#ifdef PS2_MOUSE_USE_REMOTE_MODE
+#if defined(PS2_MOUSE_ASYNC_POLLING)
+    ps2_mouse_poll();
+    if (!poll_state.has_report) {
+        return false;
+    }
+    mouse_report->buttons = poll_state.buttons;
+    mouse_report->x       = poll_state.x;
+    mouse_report->y       = poll_state.y;
+    poll_state.has_report = false;
+    poll_state.x          = 0;
+    poll_state.y          = 0;
+#elif defined(PS2_MOUSE_USE_REMOTE_MODE)
     uint8_t rcv;
     rcv = ps2_host_send(PS2_MOUSE_READ_DATA);
     if (rcv == PS2_ACK) {
@@ -191,7 +286,9 @@ bool ps2_mouse_read(report_mouse_t* mouse_report) {
         ps2_mouse_print_report(mouse_report);
 #endif
         buttons_prev = mouse_report->buttons;
+#ifndef PS2_MOUSE_ASYNC_POLLING // already converted
         ps2_mouse_convert_report_to_hid(mouse_report);
+#endif
 #if PS2_MOUSE_SCROLL_BTN_MASK
         ps2_mouse_scroll_button_task(mouse_report);
 #endif
