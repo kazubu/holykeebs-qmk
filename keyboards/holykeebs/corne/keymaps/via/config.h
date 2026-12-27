@@ -88,3 +88,6 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 #define DYNAMIC_KEYMAP_LAYER_COUNT 7
 #define HOLD_ON_OTHER_KEY_PRESS
+
+/* The userspace expects a controller with VBUS detection on GP19. Keep detecting the master by USB enumeration instead. */
+#undef USB_VBUS_PIN
